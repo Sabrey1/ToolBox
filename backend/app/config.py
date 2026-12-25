@@ -53,7 +53,9 @@ def _required_env(name: str) -> str:
 def _parse_cors_origins(raw: str | None) -> tuple[str, ...]:
     if not raw:
         return DEFAULT_CORS_ORIGINS
-    origins = tuple(origin.strip() for origin in raw.split(",") if origin.strip())
+    origins = tuple(
+        origin.strip().rstrip("/") for origin in raw.split(",") if origin.strip()
+    )
     return origins or DEFAULT_CORS_ORIGINS
 
 

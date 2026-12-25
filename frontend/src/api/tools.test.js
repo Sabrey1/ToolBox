@@ -15,6 +15,8 @@ function jsonResponse(body, { ok = true, status = 200 } = {}) {
 
 afterEach(() => {
   vi.unstubAllGlobals()
+  vi.unstubAllEnvs()
+  vi.resetModules()
 })
 
 describe('validateOcrFile', () => {
@@ -106,6 +108,21 @@ describe('OCR API client', () => {
     await extractImageToText({ token: 'jwt-token', file, language: 'khm' })
 
     expect(fetchMock.mock.calls[0][1].body.get('language')).toBe('khm')
+  })
+
+  it('uses VITE_API_BASE_URL for OCR requests when configured', async () => {
+    vi.stubEnv('VITE_API_BASE_URL', 'https://toolbox-f4fa.onrender.com/')
+    vi.resetModules()
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ text: 'Hello' }))
+    vi.stubGlobal('fetch', fetchMock)
+    const { extractImageToText: extractWithBase } = await import('./tools')
+    const file = new File(['image-bytes'], 'photo.png', { type: 'image/png' })
+
+    await extractWithBase({ file })
+
+    expect(fetchMock.mock.calls[0][0]).toBe(
+      'https://toolbox-f4fa.onrender.com/api/tools/image-to-text',
+    )
   })
 
   it('maps backend OCR failures to ApiError', async () => {

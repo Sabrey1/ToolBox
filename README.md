@@ -126,10 +126,17 @@ npm install
 Copy-Item .env.example .env
 ```
 
-Set the same Web client ID in `frontend/.env`:
+Set the Web client ID in `frontend/.env`:
 
 ```dotenv
 VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
+```
+
+For a hosted backend, set the backend URL in `frontend/.env.production` (already configured for the ToolBox Render backend):
+
+```dotenv
+# No /api at the end.
+VITE_API_BASE_URL=https://toolbox-f4fa.onrender.com
 ```
 
 Then start Vite:
@@ -138,9 +145,9 @@ Then start Vite:
 npm run dev
 ```
 
-Open `http://localhost:5173`. Vite proxies `/api` to the backend at `http://127.0.0.1:8000`, so no API URL is needed in development. If the backend runs on another port, set `API_PROXY_TARGET` before starting Vite (for example `$env:API_PROXY_TARGET = "http://127.0.0.1:8001"`).
+Open `http://localhost:5173`. All frontend API calls (OCR, PDF to Word, auth) use `VITE_API_BASE_URL`. Local `.env` leaves it empty, so development proxies `/api` to `http://127.0.0.1:8000`; production builds use `.env.production` (or the hosting dashboard's `VITE_API_BASE_URL`). Vite bakes this value in at build time, so rebuild/redeploy the frontend after changing it. If the backend runs on another local port, set `API_PROXY_TARGET` before starting Vite (for example `$env:API_PROXY_TARGET = "http://127.0.0.1:8001"`).
 
-`VITE_GOOGLE_CLIENT_ID` is public browser configuration. **Never** put `JWT_SECRET_KEY` or a Google client secret in frontend env files.
+`VITE_GOOGLE_CLIENT_ID` and `VITE_API_BASE_URL` are public browser configuration. **Never** put `JWT_SECRET_KEY` or a Google client secret in frontend env files.
 
 ## 4. Google Cloud Console setup
 
@@ -257,6 +264,14 @@ Use these service settings for the backend:
 - **Environment variables:** `JWT_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and the frontend origin in `CORS_ORIGINS` (for example `https://your-frontend.onrender.com`). `DATABASE_URL` is still required by the settings loader, but it is not used during startup.
 
 The backend **does not connect to MySQL at startup**, so the public **Image to Text** and **PDF to Word** tools start and run without a database. A `localhost` / `127.0.0.1` MySQL URL is never contacted unless an account endpoint is called. If you later enable login, change `DATABASE_URL` to a reachable managed MySQL URL (or `sqlite:///./toolbox.db` for a simple ephemeral database) and run `init_db()` manually to create the `users` table. Account endpoints such as `/api/auth/me` still need that working database.
+
+For the frontend on Render (Static Site), set root directory to `frontend`, build command `npm install && npm run build`, publish directory `dist`, and add these environment variables:
+
+- `VITE_API_BASE_URL=https://toolbox-f4fa.onrender.com` (your backend URL, without `/api`; `frontend/.env.production` already sets this for local production builds)
+- `VITE_GOOGLE_CLIENT_ID` (if the optional login UI is re-enabled)
+- Add the frontend URL to the backend's `CORS_ORIGINS`, for example `https://your-frontend.onrender.com`.
+
+Vite reads `VITE_API_BASE_URL` during the build, so redeploy/rebuild the frontend after changing it. A value set in the Render dashboard overrides `.env.production`.
 
 On Render's native Python runtime, system Tesseract may not be installed. The Khmer engine uses the bundled ONNX model, but other OCR languages and the all-language fallback need Tesseract; use a Docker image with Tesseract installed if those languages are required.
 

@@ -92,6 +92,20 @@ def test_get_settings_parses_cors_origins(valid_env):
     )
 
 
+def test_get_settings_strips_trailing_slashes_from_cors_origins(valid_env):
+    valid_env.setenv(
+        "CORS_ORIGINS",
+        "https://toolbox.sabrey.xyz/, https://toolbox.limsabriey94.workers.dev/",
+    )
+
+    settings = get_settings()
+
+    assert settings.cors_origins == (
+        "https://toolbox.sabrey.xyz",
+        "https://toolbox.limsabriey94.workers.dev",
+    )
+
+
 def test_get_settings_uses_default_cors_origins_when_blank(valid_env):
     valid_env.setenv("CORS_ORIGINS", "   ")
 
