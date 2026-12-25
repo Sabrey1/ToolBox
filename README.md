@@ -259,9 +259,11 @@ The one-conversion-at-a-time semaphore is per backend process. Run a single Uvic
 Use these service settings for the backend:
 
 - **Root directory:** `backend`
-- **Build command:** `pip install -r requirements.txt`
-- **Start command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Runtime:** **Docker** (Render detects `backend/Dockerfile`). The image installs Tesseract plus the libraries the OCR/PDF stack needs. On Render's native Python runtime, system Tesseract is not installed, so Image to Text returns `503 OCR engine is unavailable right now` for every language (including Khmer, because `_resolve_runtime` checks Tesseract first).
+- **Start command:** handled by the `Dockerfile` (`uvicorn app.main:app --host 0.0.0.0 --port $PORT`)
 - **Environment variables:** `JWT_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and the frontend origin in `CORS_ORIGINS` (for example `https://your-frontend.onrender.com`). `DATABASE_URL` is still required by the settings loader, but it is not used during startup.
+
+If you stay on the native Python runtime instead, the build command is `pip install -r requirements.txt` and the start command is `uvicorn app.main:app --host 0.0.0.0 --port $PORT`; note that Image to Text will return `503` there because Tesseract cannot be installed without root/apt.
 
 The backend **does not connect to MySQL at startup**, so the public **Image to Text** and **PDF to Word** tools start and run without a database. A `localhost` / `127.0.0.1` MySQL URL is never contacted unless an account endpoint is called. If you later enable login, change `DATABASE_URL` to a reachable managed MySQL URL (or `sqlite:///./toolbox.db` for a simple ephemeral database) and run `init_db()` manually to create the `users` table. Account endpoints such as `/api/auth/me` still need that working database.
 
@@ -273,7 +275,12 @@ For the frontend on Render (Static Site), set root directory to `frontend`, buil
 
 Vite reads `VITE_API_BASE_URL` during the build, so redeploy/rebuild the frontend after changing it. A value set in the Render dashboard overrides `.env.production`.
 
-On Render's native Python runtime, system Tesseract may not be installed. The Khmer engine uses the bundled ONNX model, but other OCR languages and the all-language fallback need Tesseract; use a Docker image with Tesseract installed if those languages are required.
+To confirm the OCR fix after the backend Docker deploy, the health check and a sample OCR request should no longer return `503`:
+
+```bash
+curl -s -o /dev/null -w "%{http_code}\n" https://toolbox-f4fa.onrender.com/api/health
+curl -s -F "file=@tests/assets/khmer_sample.png" -F "language=auto" https://toolbox-f4fa.onrender.com/api/tools/image-to-text
+```
 
 ## How the flow works
 
