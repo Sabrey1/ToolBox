@@ -79,7 +79,11 @@ GRANT ALL PRIVILEGES ON toolbox_db.* TO 'toolbox_user'@'localhost';
 FLUSH PRIVILEGES;
 ```
 
-The `users` table is created automatically when the backend starts.
+The backend does not connect to MySQL on startup, so the public tools run without a database. If you plan to use the login API, create the `users` table manually after configuring a reachable database:
+
+```powershell
+.\.venv\Scripts\python.exe -c "from app.db.init_db import init_db; init_db()"
+```
 
 ## 2. Configure and run the backend
 
@@ -250,17 +254,15 @@ Use these service settings for the backend:
 - **Root directory:** `backend`
 - **Build command:** `pip install -r requirements.txt`
 - **Start command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
-- **Environment variables:** `JWT_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and the frontend origin in `CORS_ORIGINS` (for example `https://your-frontend.onrender.com`).
+- **Environment variables:** `JWT_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and the frontend origin in `CORS_ORIGINS` (for example `https://your-frontend.onrender.com`). `DATABASE_URL` is still required by the settings loader, but it is not used during startup.
 
-`DATABASE_URL` must use a reachable database. A `localhost` / `127.0.0.1` MySQL URL only works on the machine running MySQL, so it fails on Render. Use a managed MySQL URL, or `sqlite:///./toolbox.db` for a simple ephemeral database.
-
-Even if the database is unreachable, the backend now logs a warning and continues starting, so the public **Image to Text** and **PDF to Word** tools still work. Account endpoints such as `/api/auth/me` still need a working database.
+The backend **does not connect to MySQL at startup**, so the public **Image to Text** and **PDF to Word** tools start and run without a database. A `localhost` / `127.0.0.1` MySQL URL is never contacted unless an account endpoint is called. If you later enable login, change `DATABASE_URL` to a reachable managed MySQL URL (or `sqlite:///./toolbox.db` for a simple ephemeral database) and run `init_db()` manually to create the `users` table. Account endpoints such as `/api/auth/me` still need that working database.
 
 On Render's native Python runtime, system Tesseract may not be installed. The Khmer engine uses the bundled ONNX model, but other OCR languages and the all-language fallback need Tesseract; use a Docker image with Tesseract installed if those languages are required.
 
 ## How the flow works
 
-1. **MySQL connection:** SQLAlchemy connects with `DATABASE_URL`; `init_db()` creates `users` on startup. If the database is unavailable, startup logs a warning and continues so the public tools remain available.
+1. **Optional MySQL connection:** Startup does not connect to the database, so the public tools work without MySQL. `DATABASE_URL` is only used by the account endpoints; if login is needed, run `init_db()` manually to create the `users` table.
 2. **Google token verification:** `verify_google_token()` calls `google.oauth2.id_token.verify_oauth2_token()` with the configured client ID and a 120-second clock-skew allowance, then requires a Google issuer, `email_verified: true`, `sub`, and `email`.
 3. **Register/login API:** `POST /api/auth/google` finds the user by `google_id`, or links an existing unlinked email, or inserts a new row. Conflicting Google accounts on the same email return `409`.
 4. **Optional JWT login:** The API returns an HS256 access token. `/api/auth/me` requires `Authorization: Bearer <token>` and re-checks that the user still exists in the database. The Image to Text and PDF to Word endpoints are public and work with or without a token.

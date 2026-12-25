@@ -1,6 +1,3 @@
-import logging
-from contextlib import asynccontextmanager
-
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
@@ -10,20 +7,8 @@ from app.core.body_limit import (
     MAX_PDF_BODY_BYTES,
     BodySizeLimitMiddleware,
 )
-from app.db.init_db import init_db
 from app.routers.auth import router as auth_router
 from app.routers.tools import router as tools_router
-
-logger = logging.getLogger(__name__)
-
-
-@asynccontextmanager
-async def lifespan(_: FastAPI):
-    try:
-        init_db()
-    except Exception:
-        logger.exception("Database initialization failed; starting without account database.")
-    yield
 
 
 def create_app() -> FastAPI:
@@ -32,7 +17,6 @@ def create_app() -> FastAPI:
         title=f"{settings.app_name} API",
         description="100+ Online Tools SaaS API",
         version="1.0.0",
-        lifespan=lifespan,
     )
 
     # Registered before CORS so CORS stays outermost and decorates 413 replies.
