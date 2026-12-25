@@ -1,0 +1,16 @@
+{
+ "height": 64,
+ "color": "grey (L), values / 255 \u2192 [0, 1]",
+ "resize": "keep the aspect ratio: width = round(W \u00d7 64 / H), at least 16 px, at most 4,096 px",
+ "batch_padding": "pad on the right with 1.0 (white) to a width that is a multiple of 8; pass real widths",
+ "max_width": 4096,
+ "beam": 4,
+ "ctc_weight_when_reading": 0.5,
+ "special_tokens": {
+  "pad": 0,
+  "bos": 1,
+  "eos": 2,
+  "unk": 3,
+  "blank": 4
+ }
+}

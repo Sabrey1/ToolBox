@@ -1,0 +1,29 @@
+Chakkhu Khmer + English OCR (ONNX int8 bundle)
+================================================
+
+Model:  https://huggingface.co/muyleanging/Chakkhu-OCR-Khmer-ONNX
+Author: Ing Muyleang
+License: Apache License 2.0 (see LICENSE-APACHE-2.0.txt)
+
+Files bundled from the model repository:
+  - encoder.int8.onnx, decoder.int8.onnx (int8 quantized ONNX weights)
+  - tokenizer.json, config.json, preprocessor_config.json
+  - chakkhu_onnx.py, khnormal.py, README-chakkhu.md
+
+Line finder:
+  - chakkhu_lines.py is the line-finding module from the Chakkhu-OCR-Demo
+    Hugging Face Space (Apache-2.0):
+    https://huggingface.co/spaces/muyleanging/Chakkhu-OCR-Demo
+    Original file name: lines.py
+
+Citation requested by the author:
+  @misc{ing2026chakkhu,
+    author = {Ing, Muyleang},
+    title = {Chakkhu: A Small Khmer and English Text-Line OCR Model with Line Confidence},
+    year = {2026},
+    publisher = {Hugging Face},
+    howpublished = {\url{https://huggingface.co/muyleanging/Chakkhu-OCR-Khmer}}
+  }
+
+The files are used unmodified (chakkhu_lines.py retains its original code and
+docstring) except that this NOTICE records their provenance.

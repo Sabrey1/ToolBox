@@ -1,0 +1,124 @@
+:root {
+  color-scheme: light;
+
+  --ink-950: #12182b;
+  --ink-900: #1b2238;
+  --ink-800: #2b3552;
+  --ink-700: #3d4866;
+  --muted: #687089;
+  --muted-light: #9299ad;
+
+  --canvas: #f6f4ef;
+  --surface: #ffffff;
+  --surface-soft: #fbfaf7;
+
+  --line: #ebe7df;
+  --line-strong: #d9d3c7;
+
+  --accent: #ff6b3d;
+  --accent-strong: #e94e1b;
+  --accent-soft: #fff0e9;
+  --accent-ring: rgba(255, 107, 61, 0.42);
+
+  --success: #128f63;
+  --success-bg: #eafaf3;
+
+  --danger: #b82f28;
+  --danger-bg: #fff2f0;
+  --danger-border: #f4c6c1;
+
+  --font-sans:
+    'Inter', 'Segoe UI Variable Text', 'Segoe UI', system-ui, -apple-system,
+    BlinkMacSystemFont, sans-serif;
+  --font-display:
+    'Plus Jakarta Sans', 'Segoe UI Variable Display', 'Segoe UI', system-ui,
+    -apple-system, BlinkMacSystemFont, sans-serif;
+
+  font-family: var(--font-sans);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  min-width: 320px;
+  min-height: 100%;
+  background: var(--canvas);
+}
+
+body {
+  min-width: 320px;
+  min-height: 100vh;
+  margin: 0;
+  color: var(--ink-900);
+  background: var(--canvas);
+  font-size: 16px;
+  line-height: 1.5;
+}
+
+body,
+button {
+  font-family: var(--font-sans);
+}
+
+button {
+  cursor: pointer;
+}
+
+button:disabled {
+  cursor: not-allowed;
+}
+
+img,
+svg {
+  max-width: 100%;
+}
+
+::selection {
+  color: var(--ink-950);
+  background: rgba(255, 107, 61, 0.24);
+}
+
+:where(button, a, [tabindex]):focus-visible {
+  outline: 3px solid var(--accent-ring);
+  outline-offset: 3px;
+}
+
+#app {
+  min-height: 100vh;
+}
+
+.spinner {
+  width: 1rem;
+  height: 1rem;
+  flex: none;
+  border: 2px solid rgba(20, 25, 43, 0.16);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+  animation: spin 0.75s linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    scroll-behavior: auto !important;
+  }
+
+  .spinner {
+    animation-duration: 1.8s;
+  }
+}
