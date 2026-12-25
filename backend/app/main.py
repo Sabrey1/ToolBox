@@ -1,3 +1,4 @@
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI
@@ -13,10 +14,15 @@ from app.db.init_db import init_db
 from app.routers.auth import router as auth_router
 from app.routers.tools import router as tools_router
 
+logger = logging.getLogger(__name__)
+
 
 @asynccontextmanager
 async def lifespan(_: FastAPI):
-    init_db()
+    try:
+        init_db()
+    except Exception:
+        logger.exception("Database initialization failed; starting without account database.")
     yield
 
 

@@ -243,9 +243,24 @@ PDF conversion adds `pdf2docx`, PyMuPDF, python-docx, OpenCV, ONNX Runtime, and 
 
 The one-conversion-at-a-time semaphore is per backend process. Run a single Uvicorn worker process (as in the commands above), or add a cross-process queue/lock before running multiple workers. For any deployment beyond localhost, run the backend inside a container or OS job with a memory limit; that also caps the OCR and PDF worker subprocesses. Malformed PDFs are rejected safely, but a hard per-process memory limit is an OS/container responsibility rather than something Python enforces.
 
+## Deploying on Render
+
+Use these service settings for the backend:
+
+- **Root directory:** `backend`
+- **Build command:** `pip install -r requirements.txt`
+- **Start command:** `uvicorn app.main:app --host 0.0.0.0 --port $PORT`
+- **Environment variables:** `JWT_SECRET_KEY`, `GOOGLE_CLIENT_ID`, `DATABASE_URL`, and the frontend origin in `CORS_ORIGINS` (for example `https://your-frontend.onrender.com`).
+
+`DATABASE_URL` must use a reachable database. A `localhost` / `127.0.0.1` MySQL URL only works on the machine running MySQL, so it fails on Render. Use a managed MySQL URL, or `sqlite:///./toolbox.db` for a simple ephemeral database.
+
+Even if the database is unreachable, the backend now logs a warning and continues starting, so the public **Image to Text** and **PDF to Word** tools still work. Account endpoints such as `/api/auth/me` still need a working database.
+
+On Render's native Python runtime, system Tesseract may not be installed. The Khmer engine uses the bundled ONNX model, but other OCR languages and the all-language fallback need Tesseract; use a Docker image with Tesseract installed if those languages are required.
+
 ## How the flow works
 
-1. **MySQL connection:** SQLAlchemy connects with `DATABASE_URL`; `init_db()` creates `users` on startup.
+1. **MySQL connection:** SQLAlchemy connects with `DATABASE_URL`; `init_db()` creates `users` on startup. If the database is unavailable, startup logs a warning and continues so the public tools remain available.
 2. **Google token verification:** `verify_google_token()` calls `google.oauth2.id_token.verify_oauth2_token()` with the configured client ID and a 120-second clock-skew allowance, then requires a Google issuer, `email_verified: true`, `sub`, and `email`.
 3. **Register/login API:** `POST /api/auth/google` finds the user by `google_id`, or links an existing unlinked email, or inserts a new row. Conflicting Google accounts on the same email return `409`.
 4. **Optional JWT login:** The API returns an HS256 access token. `/api/auth/me` requires `Authorization: Bearer <token>` and re-checks that the user still exists in the database. The Image to Text and PDF to Word endpoints are public and work with or without a token.
