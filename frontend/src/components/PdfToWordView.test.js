@@ -81,6 +81,19 @@ describe('PdfToWordView', () => {
     expect(wrapper.find('.pdf-result').exists()).toBe(false)
   })
 
+  it('converts a PDF with no login token', async () => {
+    convertPdfToWord.mockResolvedValue(RESULT)
+    const wrapper = await mountView({})
+    const file = makePdfFile()
+
+    await selectFile(wrapper, file)
+    await wrapper.find('.convert-button').trigger('click')
+    await flushPromises()
+
+    expect(convertPdfToWord).toHaveBeenCalledWith({ token: '', file })
+    expect(wrapper.find('.pdf-result').exists()).toBe(true)
+  })
+
   it('selects a PDF and converts it into a downloadable Word file', async () => {
     convertPdfToWord.mockResolvedValue(RESULT)
     const wrapper = await mountView()
@@ -200,7 +213,7 @@ describe('PdfToWordView', () => {
     expect(wrapper.find('.pdf-result-loading').exists()).toBe(false)
   })
 
-  it('emits unauthorized when conversion returns 401', async () => {
+  it('shows the API error when conversion returns 401', async () => {
     convertPdfToWord.mockRejectedValue(
       new ApiError('Invalid or expired access token', 401),
     )
@@ -210,8 +223,10 @@ describe('PdfToWordView', () => {
     await wrapper.find('.convert-button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.emitted('unauthorized')).toHaveLength(1)
-    expect(wrapper.find('.pdf-result-error').exists()).toBe(false)
+    expect(wrapper.find('.pdf-result-error').text()).toContain(
+      'Invalid or expired access token',
+    )
+    expect(wrapper.find('.convert-button').attributes('disabled')).toBeUndefined()
   })
 
   it('clears the PDF and result with New PDF', async () => {
@@ -240,13 +255,11 @@ describe('PdfToWordView', () => {
     expect(convertPdfToWord).not.toHaveBeenCalled()
   })
 
-  it('emits back and logout from the top bar', async () => {
+  it('renders without the old dashboard navigation and sign-out controls', async () => {
     const wrapper = await mountView()
 
-    await wrapper.find('.back-button').trigger('click')
-    await wrapper.find('.tool-signout-button').trigger('click')
-
-    expect(wrapper.emitted('back')).toHaveLength(1)
-    expect(wrapper.emitted('logout')).toHaveLength(1)
+    expect(wrapper.find('.pdf-topbar').exists()).toBe(false)
+    expect(wrapper.find('.back-button').exists()).toBe(false)
+    expect(wrapper.find('.tool-signout-button').exists()).toBe(false)
   })
 })

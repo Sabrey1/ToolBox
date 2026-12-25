@@ -4,9 +4,11 @@ Model, code, and line finder are Apache-2.0 by Ing Muyleang; see
 backend/models/chakkhu/NOTICE.txt.
 """
 
-import logging
+import os
 import sys
 import threading
+import time
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -15,9 +17,14 @@ from PIL import Image
 
 from app.config import Settings
 
-logger = logging.getLogger(__name__)
-
 CHAKKHU_DIR = Path(__file__).resolve().parents[2] / "models" / "chakkhu"
+
+KHMER_OCR_TIMEOUT_SECONDS = 45
+KHMER_OCR_MAX_LINES = 80
+KHMER_BEAM_MAX_LINES = 8
+KHMER_READ_BATCH_SIZE = 4
+KHMER_ENGINE_THREADS = max(1, min(4, os.cpu_count() or 1))
+
 _REQUIRED_FILES = (
     "encoder.int8.onnx",
     "decoder.int8.onnx",
@@ -26,6 +33,7 @@ _REQUIRED_FILES = (
     "khnormal.py",
     "chakkhu_lines.py",
 )
+_UNSAFE_CATEGORIES = frozenset({"Cc", "Cf", "Cs", "Co", "Cn"})
 _ENGINE_LOCK = threading.Lock()
 _ENGINE = None
 _LINES_MODULE = None
@@ -46,6 +54,19 @@ class KhmerOcrResult:
     line_count: int
 
 
+def sanitize_text_line(value: object) -> str:
+    """Remove control/format/unassigned characters and collapse whitespace.
+
+    Khmer combining marks (Mn/Mc) are preserved; only Unicode C* categories
+    are replaced with spaces.
+    """
+    cleaned = "".join(
+        " " if unicodedata.category(char) in _UNSAFE_CATEGORIES else char
+        for char in str(value or "")
+    )
+    return " ".join(cleaned.split())
+
+
 def _load_engine():
     global _ENGINE, _LINES_MODULE
 
@@ -56,9 +77,14 @@ def _load_engine():
         if _ENGINE is not None and _LINES_MODULE is not None:
             return _ENGINE, _LINES_MODULE
 
-        missing = [
-            name for name in _REQUIRED_FILES if not (CHAKKHU_DIR / name).is_file()
-        ]
+        try:
+            missing = [
+                name for name in _REQUIRED_FILES if not (CHAKKHU_DIR / name).is_file()
+            ]
+        except Exception as exc:
+            raise KhmerOcrUnavailableError(
+                "Khmer OCR model files could not be checked"
+            ) from exc
         if missing:
             raise KhmerOcrUnavailableError(
                 "Khmer OCR model files are missing: " + ", ".join(missing)
@@ -71,7 +97,9 @@ def _load_engine():
             import chakkhu_lines
             from chakkhu_onnx import Chakkhu
 
-            engine = Chakkhu(directory, int8=True, threads=1)
+            engine = Chakkhu(
+                directory, int8=True, threads=KHMER_ENGINE_THREADS
+            )
         except Exception as exc:
             raise KhmerOcrUnavailableError(
                 "Khmer OCR engine could not be loaded"
@@ -87,6 +115,7 @@ def recognize_khmer(
 ) -> KhmerOcrResult:
     """Find text lines on an image and read them with the Chakkhu model."""
     del settings  # Reserved for future model configuration.
+    deadline = time.monotonic() + KHMER_OCR_TIMEOUT_SECONDS
     engine, lines_module = _load_engine()
 
     try:
@@ -102,15 +131,34 @@ def recognize_khmer(
             if right - left < 8 or bottom - top < 8:
                 continue
             crops.append(rgb_image.crop((left, top, right, bottom)))
-
-        if not crops:
-            return KhmerOcrResult(text="", confidence=0.0, line_count=0)
-
-        readings = engine.read(crops, confidence=True, beam=4)
     except KhmerOcrError:
         raise
     except Exception as exc:
         raise KhmerOcrError("Khmer OCR engine could not read this image") from exc
+
+    if not crops:
+        return KhmerOcrResult(text="", confidence=0.0, line_count=0)
+
+    if len(crops) > KHMER_OCR_MAX_LINES:
+        raise KhmerOcrError(
+            f"Khmer OCR found too many text lines ({len(crops)} > {KHMER_OCR_MAX_LINES})"
+        )
+
+    # Small images get the higher-quality beam search; dense pages switch to
+    # the fast CTC-only head (~4.4% CER vs ~4.2% on the upstream hard set) to
+    # stay within a bounded wall-clock budget.
+    beam = 4 if len(crops) <= KHMER_BEAM_MAX_LINES else 0
+    readings = []
+    for start in range(0, len(crops), KHMER_READ_BATCH_SIZE):
+        if time.monotonic() > deadline:
+            raise KhmerOcrError("Khmer OCR timed out while reading the image")
+        batch = crops[start : start + KHMER_READ_BATCH_SIZE]
+        try:
+            readings.extend(engine.read(batch, confidence=True, beam=beam))
+        except KhmerOcrError:
+            raise
+        except Exception as exc:
+            raise KhmerOcrError("Khmer OCR engine could not read this image") from exc
 
     texts: list[str] = []
     confidences: list[float] = []
@@ -119,7 +167,7 @@ def recognize_khmer(
             raw_text, raw_confidence = reading
         else:
             raw_text, raw_confidence = reading, 0.0
-        text = str(raw_text or "").strip()
+        text = sanitize_text_line(raw_text)
         if text:
             texts.append(text)
             try:

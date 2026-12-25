@@ -7,16 +7,13 @@ import {
   fetchOcrLanguages,
   validateOcrFile,
 } from '../api/tools'
-import BrandMark from './BrandMark.vue'
 
 const props = defineProps({
   token: {
     type: String,
-    required: true,
+    default: '',
   },
 })
-
-const emit = defineEmits(['back', 'logout', 'unauthorized'])
 
 const fileInput = ref(null)
 const dropzone = ref(null)
@@ -104,11 +101,7 @@ async function loadLanguages() {
           typeof item.label === 'string',
       )
     }
-  } catch (caught) {
-    if (caught instanceof ApiError && caught.status === 401) {
-      emit('unauthorized')
-      return
-    }
+  } catch {
     // Keep Auto-detect available even if the list request fails.
   } finally {
     loadingLanguages.value = false
@@ -198,10 +191,6 @@ async function extract() {
     }
     result.value = data
   } catch (caught) {
-    if (caught instanceof ApiError && caught.status === 401) {
-      emit('unauthorized')
-      return
-    }
     error.value =
       caught instanceof ApiError
         ? caught.message
@@ -292,25 +281,6 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="ocr-view">
-    <header class="ocr-topbar">
-      <BrandMark tone="dark" />
-      <nav class="ocr-topbar__nav" aria-label="Image to Text navigation">
-        <button type="button" class="back-button" @click="emit('back')">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true">
-            <path d="M11.5 4.5 6 10l5.5 5.5M6.3 10h9.2" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          Back to dashboard
-        </button>
-        <button type="button" class="tool-signout-button" @click="emit('logout')">
-          <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true">
-            <path d="M8 3.5H5.2A1.7 1.7 0 0 0 3.5 5.2v9.6a1.7 1.7 0 0 0 1.7 1.7H8" stroke-linecap="round" />
-            <path d="M12.5 6.2 16.3 10l-3.8 3.8M16 10H8" stroke-linecap="round" stroke-linejoin="round" />
-          </svg>
-          Sign out
-        </button>
-      </nav>
-    </header>
-
     <main class="ocr-main">
       <div class="ocr-intro">
         <span class="ocr-eyebrow">Free local OCR tool</span>
@@ -571,86 +541,14 @@ onBeforeUnmount(() => {
 <style scoped>
 .ocr-view {
   position: relative;
-  min-height: 100vh;
-  overflow: hidden;
-  background:
-    radial-gradient(circle at 90% -4%, rgba(255, 107, 61, 0.14), transparent 32%),
-    radial-gradient(circle at 4% 55%, rgba(124, 108, 255, 0.08), transparent 26%),
-    var(--canvas);
-}
-
-.ocr-topbar {
-  position: relative;
-  z-index: 2;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 1rem;
-  width: min(100% - 2.5rem, 72rem);
-  margin: 0 auto;
-  padding: 1.5rem 0;
-}
-
-.ocr-topbar__nav {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-}
-
-.back-button,
-.tool-signout-button {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  padding: 0.62rem 1rem;
-  border-radius: 999px;
-  font-size: 0.82rem;
-  font-weight: 700;
-  transition:
-    border-color 0.2s ease,
-    color 0.2s ease,
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.back-button svg,
-.tool-signout-button svg {
-  width: 1rem;
-  height: 1rem;
-}
-
-.back-button {
-  color: var(--ink-900);
-  background: rgba(255, 255, 255, 0.72);
-  border: 1px solid var(--line);
-  backdrop-filter: blur(8px);
-}
-
-.back-button:hover {
-  border-color: var(--line-strong);
-  transform: translateY(-1px);
-}
-
-.tool-signout-button {
-  color: var(--ink-900);
-  background: #fff;
-  border: 1px solid var(--line-strong);
-  box-shadow: 0 6px 16px -12px rgba(20, 25, 43, 0.35);
-}
-
-.tool-signout-button:hover {
-  color: var(--accent-strong);
-  border-color: rgba(233, 78, 27, 0.35);
-  box-shadow: 0 10px 20px -14px rgba(233, 78, 27, 0.45);
-  transform: translateY(-1px);
 }
 
 .ocr-main {
   position: relative;
   z-index: 1;
   width: min(100% - 2.5rem, 72rem);
-  margin: 1.4rem auto 0;
-  padding-bottom: 1.5rem;
+  margin: 0 auto;
+  padding: 1.7rem 0 2rem;
 }
 
 .ocr-intro {
@@ -1380,33 +1278,9 @@ onBeforeUnmount(() => {
 }
 
 @media (max-width: 640px) {
-  .ocr-topbar,
   .ocr-main {
     width: calc(100% - 2rem);
-  }
-
-  .ocr-topbar {
-    padding: 1.05rem 0;
-    gap: 0.5rem;
-  }
-
-  .ocr-topbar__nav {
-    gap: 0.4rem;
-  }
-
-  .back-button,
-  .tool-signout-button {
-    padding: 0.52rem 0.72rem;
-    font-size: 0.74rem;
-  }
-
-  .back-button svg,
-  .tool-signout-button svg {
-    display: none;
-  }
-
-  .ocr-main {
-    margin-top: 0.9rem;
+    padding-top: 1.25rem;
   }
 
   .ocr-intro {
@@ -1449,8 +1323,6 @@ onBeforeUnmount(() => {
     animation: none;
   }
 
-  .back-button,
-  .tool-signout-button,
   .remove-file-button,
   .extract-button,
   .action-button {

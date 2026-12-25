@@ -349,7 +349,7 @@ cd F:\googleSignin\backend
 .\.venv\Scripts\python.exe -m pytest -q
 ```
 
-Last verified: **216 passed**.
+Last verified: **231 passed**.
 
 **Frontend tests and build**
 
@@ -359,7 +359,7 @@ npm test
 npm run build
 ```
 
-Last verified: **84 tests passed** and build succeeded.
+Last verified: **86 tests passed** and build succeeded.
 
 **Live login check**
 

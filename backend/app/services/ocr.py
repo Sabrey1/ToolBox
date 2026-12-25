@@ -19,6 +19,7 @@ from app.config import (
     get_settings,
 )
 from app.services import khmer_ocr
+from app.services.khmer_ocr import sanitize_text_line
 
 logger = logging.getLogger(__name__)
 
@@ -83,6 +84,7 @@ AUTO_KHMER_LABEL = "Auto-detected: Khmer + English"
 OCR_LATIN_MIN_CONFIDENCE = 75.0
 OCR_KHMER_MIN_CONFIDENCE = 30.0
 OCR_KHMER_MIN_CHARS = 5
+OCR_AUTO_ROTATION_QUALITY_MARGIN = 5.0
 OCR_ENHANCE_MAX_SHORT_SIDE = 140
 OCR_ENHANCE_MAX_LONG_SIDE = 1400
 OCR_ENHANCE_SCALE = 2
@@ -258,7 +260,7 @@ def _clean_text(text: str | None) -> str:
     lines: list[str] = []
     previous_blank = False
     for raw_line in cleaned.split("\n"):
-        line = raw_line.strip()
+        line = sanitize_text_line(raw_line)
         is_blank = not line
         if is_blank and (previous_blank or not lines):
             continue
@@ -325,6 +327,10 @@ def _khmer_internal_space_count(text: str) -> int:
 
 def _visible_character_count(text: str) -> int:
     return len(re.sub(r"\s+", "", text))
+
+
+def _khmer_letter_count(text: str) -> int:
+    return sum(1 for char in text if _is_khmer_letter(char))
 
 
 def _candidate_quality(text: str, confidence: float) -> float:
@@ -415,15 +421,18 @@ def _try_khmer_ocr(image: Image.Image) -> khmer_ocr.KhmerOcrResult | None:
     """Run the dedicated Chakkhu engine, returning None when unavailable or empty."""
     try:
         result = khmer_ocr.recognize_khmer(image)
+        if not result.text.strip():
+            return None
+        return result
     except khmer_ocr.KhmerOcrUnavailableError as exc:
         logger.info("Khmer OCR model unavailable; using Tesseract fallback: %s", exc)
         return None
     except khmer_ocr.KhmerOcrError as exc:
         logger.warning("Khmer OCR failed; using Tesseract fallback: %s", exc)
         return None
-    if not result.text.strip():
+    except Exception:
+        logger.exception("Unexpected Khmer OCR error; using Tesseract fallback")
         return None
-    return result
 
 
 def _run_khmer_english_ocr(image: Image.Image, config: str) -> str:
@@ -450,10 +459,28 @@ def _run_khmer_english_ocr(image: Image.Image, config: str) -> str:
     return baseline_text
 
 
+def _is_credible_auto_candidate(text: str, confidence: float) -> bool:
+    """True when a first-pass result looks like real Latin or Khmer text."""
+    if _visible_character_count(text) < 1:
+        return False
+    if (
+        _khmer_letter_count(text) >= OCR_KHMER_MIN_CHARS
+        and confidence >= OCR_KHMER_MIN_CONFIDENCE
+    ):
+        return True
+    return confidence >= OCR_LATIN_MIN_CONFIDENCE
+
+
 def _run_auto_first_pass(
     image: Image.Image, rotation: int, config: str
 ) -> tuple[Image.Image, str, float]:
-    """Pick the better orientation for auto-detect instead of blindly trusting OSD."""
+    """Trust OSD rotation unless the upright image has clearly better real text.
+
+    Non-Latin scripts (for example rotated Chinese/Japanese/Korean) produce
+    low-confidence transliteration in the Latin+Khmer first pass for both
+    orientations. In that case OSD stays authoritative so the all-language
+    fallback still receives the correctly rotated image.
+    """
     if not rotation:
         text, confidence = _run_tesseract_data(
             image, LATIN_AND_KHMER_LANG_ARG, config
@@ -467,11 +494,23 @@ def _run_auto_first_pass(
     upright_text, upright_confidence = _run_tesseract_data(
         image, LATIN_AND_KHMER_LANG_ARG, config
     )
-    if _candidate_quality(rotated_text, rotated_confidence) > _candidate_quality(
+
+    rotated_credible = _is_credible_auto_candidate(
+        rotated_text, rotated_confidence
+    )
+    upright_credible = _is_credible_auto_candidate(
         upright_text, upright_confidence
-    ):
-        return rotated_image, rotated_text, rotated_confidence
-    return image, upright_text, upright_confidence
+    )
+    upright_clearly_better = (
+        _visible_character_count(upright_text)
+        >= _visible_character_count(rotated_text)
+        and _candidate_quality(upright_text, upright_confidence)
+        > _candidate_quality(rotated_text, rotated_confidence)
+        + OCR_AUTO_ROTATION_QUALITY_MARGIN
+    )
+    if upright_credible and (not rotated_credible or upright_clearly_better):
+        return image, upright_text, upright_confidence
+    return rotated_image, rotated_text, rotated_confidence
 
 
 def run_ocr(
@@ -508,7 +547,7 @@ def _run_ocr_with_slot(
         image, first_text, first_confidence = _run_auto_first_pass(
             image, rotation, config
         )
-        khmer_chars = sum(1 for char in first_text if 0x1780 <= ord(char) <= 0x17FF)
+        khmer_chars = _khmer_letter_count(first_text)
 
         if (
             khmer_chars >= OCR_KHMER_MIN_CHARS

@@ -3,10 +3,10 @@
 A full-stack starter for ToolBox with three working features:
 
 - **Continue with Google:** FastAPI, SQLAlchemy, MySQL (PyMySQL), `google-auth`, `python-jose`, Vue 3, Vite, Google Identity Services.
-- **Image to Text (OCR):** local Tesseract 5 with 17 language packs, Pillow, `pytesseract`, a protected FastAPI endpoint, and a Vue drag-and-drop workspace.
-- **PDF to Word:** local layout-aware conversion with `pdf2docx`, PyMuPDF, and python-docx in an isolated worker process, plus a protected download endpoint and Vue workspace.
+- **Image to Text (OCR):** local Tesseract 5 with 17 language packs, Pillow, `pytesseract`, a public FastAPI endpoint, and a Vue drag-and-drop workspace.
+- **PDF to Word:** local layout-aware conversion with `pdf2docx`, PyMuPDF, and python-docx in an isolated worker process, plus a public download endpoint and Vue workspace.
 
-Users register or sign in with one Google button. The backend verifies the Google ID token, creates or links the user, and returns a short-lived JWT access token. A protected `/api/auth/me` route restores the session and loads the signed-in profile. Signed-in users can then extract text from images and convert text-based PDFs into editable Word files locally — no cloud OCR, no cloud document conversion, and no API keys.
+ToolBox opens on a tools-first home page with a header and feature cards for **Image to Text** and **PDF to Word**. **No login is required to use either tool.** The header currently shows only the ToolBox logo; the **Login** and **Sign up** buttons are hidden. The Google sign-in backend API remains available: it verifies the Google ID token, creates or links the user, and returns a short-lived JWT access token, and a protected `/api/auth/me` route restores a saved session and loads the signed-in profile. Images and PDFs are processed locally with no cloud OCR, no cloud document conversion, and no API keys.
 
 **Personal step-by-step guide:** [How to login with Google for me](<./How to login with Google for me.md>) — normal sign-in steps, the one-time Google Cloud setup, and fixes for the errors we encountered.
 
@@ -45,7 +45,7 @@ googleSignin/
 │   │   ├── api/tools.js              # OCR + PDF API clients and file validation
 │   │   ├── composables/useAuth.js    # Session state, restore, login, logout
 │   │   ├── services/googleIdentity.js# Google Identity Services loader
-│   │   ├── components/               # Login, dashboard, OCR + PDF workspaces
+│   │   ├── components/               # Header, home cards, login dialog, OCR + PDF workspaces
 │   │   └── App.vue
 │   ├── .env.example
 │   └── package.json
@@ -154,7 +154,7 @@ No client secret or redirect URI is needed: the browser receives a Google ID tok
 
 ## Image to Text (local OCR)
 
-After signing in, click **Open Image to Text** on the dashboard.
+Click the **Image to Text** card on the home page — no login needed. Use the ToolBox logo to return to the home page at any time.
 
 1. Drop an image onto the upload area or click to browse.
 2. Leave **Text language** on **Auto-detect**, choose **Khmer** or **Khmer + English** for printed Khmer (both use the dedicated high-accuracy Chakkhu model), or choose one of the other languages.
@@ -168,7 +168,7 @@ After signing in, click **Open Image to Text** on the dashboard.
 - Animated and multi-page images are rejected
 - Maximum image size: 25 megapixels
 - Request bodies over **11 MB** are rejected before authentication or multipart parsing; the 11 MB allowance leaves room for multipart overhead around the 10 MB file limit
-- Timeouts: 10 seconds for orientation detection and 45 seconds per OCR pass. Auto-detect can use two OCR passes (first Latin+Khmer pass, then all-language fallback), so a slow auto request can take longer than 45 seconds in total
+- Timeouts: 10 seconds for Tesseract orientation detection, 45 seconds per Tesseract OCR call, and a **45-second wall-clock deadline** for Chakkhu with a maximum of **80 detected lines**. Auto-detect can make several Tesseract calls (when OSD proposes a rotation, both candidate orientations are checked) plus one Chakkhu run, so a slow auto request can take longer than 45 seconds in total
 - At most **2 OCR jobs** run at once; extra concurrent requests receive `429`
 - Images and extracted text are processed in memory and **not saved** to MySQL or disk
 - Successful results send `Cache-Control: no-store`; oversized-body rejections do too
@@ -184,8 +184,8 @@ Printed Khmer is now handled primarily by the dedicated **Chakkhu** Khmer + Engl
 - **Engine:** Chakkhu ONNX int8 (`encoder.int8.onnx`, `decoder.int8.onnx`) with the bundled Khmer line finder and `khnormal` text normalizer. Runs on the existing ONNX Runtime, OpenCV, NumPy, and Pillow packages — no new Python dependencies and no PyTorch.
 - **When it runs:** manual **Khmer** and **Khmer + English** selections always try Chakkhu first; **Auto-detect** routes Khmer-heavy images to Chakkhu automatically.
 - **Tesseract fallback:** if the Chakkhu model files are missing, fail, or return no text, ToolBox falls back to Tesseract (`khm` for Khmer, or the enhanced `khm+eng` pass for Khmer + English). The enhanced Tesseract pass still applies 2× upscale, contrast, denoise, and thresholding for small single-line Khmer/English strips.
-- **Published accuracy:** Chakkhu reports about **3.60–3.89% character error rate** on printed Khmer (KHOB benchmark), versus about **20.55%** for Tesseract 5 (`khm+eng`). On the included `backend/tests/assets/khmer_sample.png`, all five printed Khmer/English lines are recognized exactly.
-- **Speed:** the model loads once lazily (about 0.2 s) and reads roughly 0.5 s per line on this CPU with beam search; a five-line image takes about 3 seconds.
+- **Published accuracy:** upstream reports about **3.9% character error rate** for the ONNX int8 reader on printed Khmer (KHOB benchmark; 4.18–4.40% on a harder 300-line set), versus about **20.55%** for Tesseract 5 (`khm+eng`). The 3.60% figure includes a separate PyTorch word checker that is not bundled. On the included `backend/tests/assets/khmer_sample.png`, all five printed Khmer/English lines are recognized exactly.
+- **Speed and limits:** the model loads once lazily (about 0.4 s cold including imports), caches in memory, and uses up to 4 ONNX threads. Short images (up to 8 lines) use beam search; measured on this CPU, a 5-line sample takes about 2–3 s and a 20-line short-line page about 2.7 s. Larger pages switch to the fast CTC-only head (about 0.6 s for 20 short lines; 4.40% CER vs 4.18% on the upstream hard set). Lines are read in batches of 4, images with more than **80 lines** fall back to Tesseract, and if the **45-second deadline** is reached the request raises a Khmer timeout internally and falls back to Tesseract. No network access or model download happens at request time.
 - **Good for:** printed Khmer documents, screenshots, receipts, signs, and mixed Khmer + English text.
 - **Still hard:** curved/vertical/decorative logo lettering, heavy stylization, and handwriting. The earlier `logo.jpg` remains unreadable with local OCR.
 
@@ -199,7 +199,7 @@ The Chakkhu model and code are **Apache-2.0** by **Ing Muyleang**:
 
 **How auto-detect works**
 
-- Tesseract OSD checks orientation first. For **Auto-detect**, when OSD proposes a rotation, ToolBox runs the first pass on both the upright and rotated images and keeps the better result — so sparse rotated English pages rotate correctly while upright Khmer pages are not wrongly turned upside down. Manual non-Khmer languages use the OSD rotation; manual Khmer stays upright.
+- Tesseract OSD checks orientation first. For **Auto-detect**, when OSD proposes a rotation, ToolBox runs the first pass on both the rotated and upright images. **OSD remains the default:** the upright candidate replaces it only when it shows credible Latin/Khmer text (Latin confidence ≥ 75, or at least 5 Khmer letters with confidence ≥ 30) and clearly beats the rotated candidate. When both candidates look like weak transliteration (for example rotated Chinese/Japanese/Korean), the OSD rotation is kept so the all-language fallback reads the correct orientation. Sparse rotated English still rotates correctly, and upright Khmer is not wrongly turned upside down. Manual non-Khmer languages use the OSD rotation; manual Khmer stays upright.
 - Auto mode runs a fast first pass with English, Khmer, and the Latin-script packs. High-confidence Latin text is returned immediately; Khmer-heavy text with reasonable confidence is sent to the Chakkhu engine.
 - If the first pass looks weak (for example Chinese, Japanese, Korean, or unknown scripts), it automatically falls back to all 17 Tesseract language packs.
 - For the cleanest result, choose the language manually. CJK OCR is usually more accurate and spacing is cleaner with a manual choice.
@@ -211,7 +211,7 @@ The Chakkhu model and code are **Apache-2.0** by **Ing Muyleang**:
 
 ## PDF to Word
 
-After signing in, click **Open PDF to Word** on the dashboard.
+Click the **PDF to Word** card on the home page — no login needed. Use the ToolBox logo to return to the home page at any time.
 
 1. Drop a text-based PDF onto the upload area or click to browse.
 2. Click **Convert to Word**.
@@ -248,8 +248,8 @@ The one-conversion-at-a-time semaphore is per backend process. Run a single Uvic
 1. **MySQL connection:** SQLAlchemy connects with `DATABASE_URL`; `init_db()` creates `users` on startup.
 2. **Google token verification:** `verify_google_token()` calls `google.oauth2.id_token.verify_oauth2_token()` with the configured client ID and a 120-second clock-skew allowance, then requires a Google issuer, `email_verified: true`, `sub`, and `email`.
 3. **Register/login API:** `POST /api/auth/google` finds the user by `google_id`, or links an existing unlinked email, or inserts a new row. Conflicting Google accounts on the same email return `409`.
-4. **JWT authentication:** The API returns an HS256 access token. Protected routes require `Authorization: Bearer <token>` and re-check that the user still exists in the database.
-5. **Vue UI:** The login/create-account card renders the official Google button. After sign-in the app stores the token, shows the protected profile, and restores the session via `/api/auth/me` on reload. Signing out clears the stored token.
+4. **Optional JWT login:** The API returns an HS256 access token. `/api/auth/me` requires `Authorization: Bearer <token>` and re-checks that the user still exists in the database. The Image to Text and PDF to Word endpoints are public and work with or without a token.
+5. **Vue UI:** The app opens on a home page with a sticky header, two feature cards, and benefit cards. The guest header shows only the ToolBox logo (no Login or Sign up buttons); clicking the logo returns home. Guests can use every tool immediately. A saved session is still restored via `/api/auth/me` on reload, in which case the header shows the account and a **Sign out** button; signing out clears the stored token and returns the header to the logo-only guest state without leaving the current view.
 
 ## API reference
 
@@ -302,7 +302,7 @@ Authorization: Bearer <jwt>
 
 Returns the `user` object above. Missing, expired, tampered, non-access, or deleted-user tokens return `401` with `WWW-Authenticate: Bearer`.
 
-### `GET /api/tools/image-to-text/languages` (protected)
+### `GET /api/tools/image-to-text/languages` (public)
 
 Returns the auto-detect label and the manual language list (the combined Khmer + English option first, followed by the 17 individual languages):
 
@@ -317,13 +317,12 @@ Returns the auto-detect label and the manual language list (the combined Khmer +
 }
 ```
 
-### `POST /api/tools/image-to-text` (protected)
+### `POST /api/tools/image-to-text` (public)
 
-Multipart upload with `file` and optional `language` (`auto` by default, or one of the codes above, including `khm+eng` for Khmer + English).
+Multipart upload with `file` and optional `language` (`auto` by default, or one of the codes above, including `khm+eng` for Khmer + English). No `Authorization` header is required.
 
 ```http
 POST /api/tools/image-to-text
-Authorization: Bearer <jwt>
 Content-Type: multipart/form-data
 
 file=<image>
@@ -356,13 +355,12 @@ language=auto
 
 `image.width` and `image.height` are the processed dimensions after EXIF and orientation correction.
 
-### `POST /api/tools/pdf-to-word` (protected)
+### `POST /api/tools/pdf-to-word` (public)
 
-Multipart upload with one `file` field containing a text-based PDF.
+Multipart upload with one `file` field containing a text-based PDF. No `Authorization` header is required.
 
 ```http
 POST /api/tools/pdf-to-word
-Authorization: Bearer <jwt>
 Content-Type: multipart/form-data
 
 file=<document.pdf>
@@ -452,7 +450,7 @@ npm run build
 
 **`504` OCR timed out** — crop to the text area, reduce the image size, or use a simpler/sharper scan, then try again.
 
-**OCR text is wrong or empty** — use a sharper, well-lit, straight image; pick **Khmer + English** for mixed Khmer/English images or the exact single language from **Text language** instead of Auto-detect. Tesseract handles printed text much better than handwriting or decorative fonts. Low-resolution Khmer and other complex scripts may contain character errors; manual language selection and higher-resolution images improve results.
+**OCR text is wrong or empty** — use a sharper, well-lit, straight image; pick **Khmer** or **Khmer + English** for printed Khmer, **Khmer + English** for mixed Khmer/English images, or the exact single language from **Text language** instead of Auto-detect. Khmer is handled by the dedicated Chakkhu model; other languages use Tesseract. Both handle printed text much better than handwriting or decorative fonts. Complex scripts may still contain character errors; manual language selection and higher-resolution images improve results.
 
 **Khmer text is still wrong** — choose **Khmer** or **Khmer + English** manually and use clean, upright, printed Khmer. Confirm `backend/models/chakkhu/` is present (model + tokenizer + line finder + license). If that folder is missing, ToolBox silently falls back to the older Tesseract Khmer model, which is much less accurate. Curved/decorative logos, seals, and stylized lettering remain outside local OCR capability.
 
@@ -485,7 +483,7 @@ cd F:\googleSignin\backend
 - Google ID tokens are verified with Google’s library for signature, expiry, issuer, and audience; ToolBox additionally requires a verified email.
 - Access tokens are short-lived and signed server-side. They are never placed in URLs or logged by this code.
 - The starter stores the access token in `localStorage` for simplicity. For a high-security production deployment, consider an HttpOnly/Secure/SameSite cookie session with CSRF protection, HTTPS, rate limiting, and a token revocation strategy.
-- OCR endpoints require a valid JWT. A pure-ASGI body-size guard rejects upload bodies over 11 MB before multipart parsing or authentication, including streamed/chunked bodies. The handler re-checks the 10 MB file limit, validates actual image bytes/dimensions before decoding, processes images in memory, never persists them, and never passes input to a shell. At most two OCR jobs run concurrently, Tesseract is limited to one OpenMP thread per job, and each pass has a timeout. Successful response bodies send `Cache-Control: no-store`.
+- OCR endpoints are public so guests can use them without login. A pure-ASGI body-size guard rejects upload bodies over 11 MB before multipart parsing, including streamed/chunked bodies. The handler re-checks the 10 MB file limit, validates actual image bytes/dimensions before decoding, processes images in memory, never persists them, and never passes input to a shell. At most two OCR jobs run concurrently. Tesseract is limited to one OpenMP thread per job and every Tesseract call has a timeout. Chakkhu uses up to 4 ONNX threads, batched inference, a maximum of 80 lines, and a 45-second wall-clock deadline, falling back to Tesseract on timeout/error. OCR text is sanitized of Unicode control, format, surrogate, private-use, and unassigned characters before being returned or downloaded. Successful response bodies send `Cache-Control: no-store`. Add rate limiting or abuse protection before exposing the public endpoints on the internet.
 - The Image to Text feature is fully local: images are not sent to Google or any third-party OCR service. Khmer images are read by the bundled Chakkhu ONNX model through ONNX Runtime on this machine; no network call or Hugging Face download happens at request time.
-- PDF to Word requires a valid JWT, enforces the 21 MiB body guard and 20 MB file cap, acquires the single conversion slot before any PDF parsing, and performs **all** PyMuPDF validation and `pdf2docx` conversion in an isolated worker subprocess with a hard 120-second timeout. The worker receives a minimal allowlisted environment (no JWT secret, database URL, or Google config), its stdout is discarded, and only the last 2000 bytes of stderr are read for warning logs. The parent treats nonzero worker exit codes as safe user-facing errors (400/503/504/500) and never builds a shell command from user input. Temporary files are deleted automatically, and failures are logged by exit code plus a bounded stderr excerpt without document contents.
+- PDF to Word is public, enforces the 21 MiB body guard and 20 MB file cap, acquires the single conversion slot before any PDF parsing, and performs **all** PyMuPDF validation and `pdf2docx` conversion in an isolated worker subprocess with a hard 120-second timeout. The worker receives a minimal allowlisted environment (no JWT secret, database URL, or Google config), its stdout is discarded, and only the last 2000 bytes of stderr are read for warning logs. The parent treats nonzero worker exit codes as safe user-facing errors (400/503/504/500) and never builds a shell command from user input. Temporary files are deleted automatically, and failures are logged by exit code plus a bounded stderr excerpt without document contents.
 - `.env` files and the backend virtual environment are git-ignored. Use `.env.example` as the template for new environments.

@@ -104,6 +104,24 @@ describe('ImageToTextView', () => {
     expect(wrapper.find('.khmer-note').text()).toContain('Khmer + English')
   })
 
+  it('loads languages and extracts text with no login token', async () => {
+    extractImageToText.mockResolvedValue(OCR_RESULT)
+    const wrapper = await mountView({})
+    const file = makeFile()
+
+    expect(fetchOcrLanguages).toHaveBeenCalledWith('')
+    await selectFile(wrapper, file)
+    await wrapper.find('.extract-button').trigger('click')
+    await flushPromises()
+
+    expect(extractImageToText).toHaveBeenCalledWith({
+      token: '',
+      file,
+      language: 'auto',
+    })
+    expect(wrapper.find('.ocr-result-text').element.value).toBe(OCR_RESULT.text)
+  })
+
   it('shows a preview and extracts text with the default auto language', async () => {
     extractImageToText.mockResolvedValue(OCR_RESULT)
     const wrapper = await mountView()
@@ -278,7 +296,7 @@ describe('ImageToTextView', () => {
     expect(wrapper.find('.download-button').attributes('disabled')).toBeDefined()
   })
 
-  it('emits unauthorized when OCR returns 401', async () => {
+  it('shows the API error when OCR returns 401', async () => {
     extractImageToText.mockRejectedValue(
       new ApiError('Invalid or expired access token', 401),
     )
@@ -288,18 +306,21 @@ describe('ImageToTextView', () => {
     await wrapper.find('.extract-button').trigger('click')
     await flushPromises()
 
-    expect(wrapper.emitted('unauthorized')).toHaveLength(1)
-    expect(wrapper.find('.ocr-result-error').exists()).toBe(false)
+    expect(wrapper.find('.ocr-result-error').text()).toContain(
+      'Invalid or expired access token',
+    )
+    expect(wrapper.find('.extract-button').attributes('disabled')).toBeUndefined()
   })
 
-  it('emits unauthorized when loading languages returns 401', async () => {
+  it('keeps auto-detect available when loading languages returns 401', async () => {
     fetchOcrLanguages.mockRejectedValue(
       new ApiError('Invalid or expired access token', 401),
     )
 
     const wrapper = await mountView()
 
-    expect(wrapper.emitted('unauthorized')).toHaveLength(1)
+    expect(wrapper.find('#ocr-language').findAll('option')).toHaveLength(1)
+    expect(wrapper.find('#ocr-language').text()).toContain('Auto-detect')
   })
 
   it('keeps auto-detect available when loading the language list fails', async () => {
@@ -322,13 +343,11 @@ describe('ImageToTextView', () => {
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:mock-preview')
   })
 
-  it('emits back and logout from the top bar', async () => {
+  it('renders without the old dashboard navigation and sign-out controls', async () => {
     const wrapper = await mountView()
 
-    await wrapper.find('.back-button').trigger('click')
-    await wrapper.find('.tool-signout-button').trigger('click')
-
-    expect(wrapper.emitted('back')).toHaveLength(1)
-    expect(wrapper.emitted('logout')).toHaveLength(1)
+    expect(wrapper.find('.ocr-topbar').exists()).toBe(false)
+    expect(wrapper.find('.back-button').exists()).toBe(false)
+    expect(wrapper.find('.tool-signout-button').exists()).toBe(false)
   })
 })

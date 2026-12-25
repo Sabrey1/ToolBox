@@ -2,8 +2,6 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Response, Upl
 from starlette.concurrency import run_in_threadpool
 
 from app.config import Settings, get_settings
-from app.dependencies.auth import get_current_user
-from app.models.user import User
 from app.schemas.ocr import (
     OcrImageInfo,
     OcrLanguageOut,
@@ -47,9 +45,7 @@ router = APIRouter(prefix="/api/tools", tags=["tools"])
     response_model=OcrLanguagesResponse,
     summary="List OCR languages supported by the Image to Text tool",
 )
-def list_ocr_languages(
-    _: User = Depends(get_current_user),
-) -> OcrLanguagesResponse:
+def list_ocr_languages() -> OcrLanguagesResponse:
     return OcrLanguagesResponse(
         auto=AUTO_LANGUAGE_LABEL,
         languages=[
@@ -69,7 +65,6 @@ async def image_to_text(
     file: UploadFile = File(...),
     language: str = Form("auto"),
     settings: Settings = Depends(get_settings),
-    _: User = Depends(get_current_user),
 ) -> OcrResponse:
     try:
         image_bytes = await file.read(ocr_service.OCR_MAX_BYTES + 1)
@@ -140,7 +135,6 @@ async def image_to_text(
 async def pdf_to_word(
     file: UploadFile = File(...),
     settings: Settings = Depends(get_settings),
-    _: User = Depends(get_current_user),
 ) -> Response:
     try:
         pdf_bytes = await file.read(pdf_service.PDF_MAX_BYTES + 1)

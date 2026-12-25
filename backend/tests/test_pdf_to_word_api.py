@@ -51,14 +51,15 @@ def auth_headers(db_session, settings):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_pdf_to_word_requires_authentication(client):
+def test_pdf_to_word_is_public(client):
     response = client.post(
         ENDPOINT,
         files={"file": ("sample.pdf", make_text_pdf(), "application/pdf")},
     )
 
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.status_code == 200
+    assert response.headers["content-type"] == DOCX_MEDIA_TYPE
+    assert response.content.startswith(b"PK")
 
 
 def test_pdf_to_word_converts_and_returns_downloadable_docx(client, auth_headers):

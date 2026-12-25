@@ -61,11 +61,13 @@ def auth_headers(db_session, settings):
     return {"Authorization": f"Bearer {token}"}
 
 
-def test_languages_endpoint_requires_authentication(client):
+def test_languages_endpoint_is_public(client):
     response = client.get(LANGUAGES_ENDPOINT)
 
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    assert response.status_code == 200
+    body = response.json()
+    assert body["auto"] == AUTO_LANGUAGE_LABEL
+    assert body["languages"][0] == {"code": "khm+eng", "label": "Khmer + English"}
 
 
 def test_languages_endpoint_returns_auto_and_supported_languages(client, auth_headers):
@@ -80,11 +82,32 @@ def test_languages_endpoint_returns_auto_and_supported_languages(client, auth_he
     assert {"code": "khm", "label": "Khmer"} in body["languages"]
 
 
-def test_image_to_text_requires_authentication(client):
-    response = client.post(ENDPOINT, files={"file": ("sample.png", make_png(), "image/png")})
+def test_image_to_text_is_public(client, monkeypatch, settings):
+    calls = []
 
-    assert response.status_code == 401
-    assert response.headers["www-authenticate"] == "Bearer"
+    def fake_run_ocr(image_bytes, language, ocr_settings):
+        calls.append((image_bytes, language, ocr_settings))
+        return OcrResult(
+            text="Guest text",
+            language="auto",
+            language_label=AUTO_LANGUAGE_LABEL,
+            auto_detected=True,
+            processing_ms=42,
+            image_width=320,
+            image_height=160,
+        )
+
+    monkeypatch.setattr(tools_router, "run_ocr", fake_run_ocr)
+    png = make_png()
+
+    response = client.post(
+        ENDPOINT,
+        files={"file": ("guest.png", png, "image/png")},
+    )
+
+    assert response.status_code == 200
+    assert response.json()["text"] == "Guest text"
+    assert calls == [(png, "auto", settings)]
 
 
 def test_image_to_text_defaults_to_auto_and_returns_ocr_result(

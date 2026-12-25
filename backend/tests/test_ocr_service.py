@@ -318,7 +318,7 @@ def test_manual_khmer_uses_dedicated_chakkhu_engine(
     assert tesseract_calls == []
 
 
-@pytest.mark.parametrize("failure", ["unavailable", "error", "empty"])
+@pytest.mark.parametrize("failure", ["unavailable", "error", "unexpected", "empty"])
 def test_manual_khmer_falls_back_to_tesseract(
     ocr_settings, fake_osd, monkeypatch, failure
 ):
@@ -329,6 +329,8 @@ def test_manual_khmer_falls_back_to_tesseract(
             raise khmer_ocr.KhmerOcrUnavailableError("model missing")
         if failure == "error":
             raise khmer_ocr.KhmerOcrError("model failed")
+        if failure == "unexpected":
+            raise RuntimeError("unexpected engine bug")
         return khmer_ocr.KhmerOcrResult(text="", confidence=0.0, line_count=0)
 
     monkeypatch.setattr(khmer_ocr, "recognize_khmer", fake_khmer)
@@ -369,8 +371,9 @@ def test_auto_detect_routes_khmer_to_dedicated_engine(
     assert result.auto_detected is True
 
 
-def test_auto_detect_keeps_tesseract_khmer_when_dedicated_engine_is_unavailable(
-    ocr_settings, fake_osd, monkeypatch
+@pytest.mark.parametrize("failure", ["unavailable", "error", "empty"])
+def test_auto_detect_keeps_tesseract_khmer_when_dedicated_engine_fails(
+    ocr_settings, fake_osd, monkeypatch, failure
 ):
     first_pass_text = "សួស្តីពី ToolBox\nកម្ពុជាជាប្រទេសស្រស់ស្អាត"
     capture_data(
@@ -383,11 +386,57 @@ def test_auto_detect_keeps_tesseract_khmer_when_dedicated_engine_is_unavailable(
         lambda *a, **k: (_ for _ in ()).throw(AssertionError("fallback OCR should not run")),
     )
 
+    def fake_khmer(image, settings=None):
+        if failure == "unavailable":
+            raise khmer_ocr.KhmerOcrUnavailableError("model missing")
+        if failure == "error":
+            raise khmer_ocr.KhmerOcrError("model failed")
+        return khmer_ocr.KhmerOcrResult(text="", confidence=0.0, line_count=0)
+
+    monkeypatch.setattr(khmer_ocr, "recognize_khmer", fake_khmer)
+
     result = run_ocr(make_image(), "auto", ocr_settings)
 
     assert result.text == first_pass_text
     assert result.language_label == AUTO_KHMER_LABEL
     assert result.auto_detected is True
+
+
+def test_auto_detect_trusts_osd_rotation_when_both_candidates_are_weak(
+    ocr_settings, monkeypatch
+):
+    def rotated_osd(image, **kwargs):
+        return "Rotate: 90\nOrientation confidence: 6.62\nScript: Latin\nScript confidence: 1.0\n"
+
+    monkeypatch.setattr(ocr_service.pytesseract, "image_to_osd", rotated_osd)
+    seen_sizes = []
+
+    def fake_image_to_data(image, lang=None, config="", nice=0, output_type="dict", timeout=0):
+        call_index = len(seen_sizes)
+        seen_sizes.append(image.size)
+        if call_index == 0:
+            return data_dict(["FER", "PICA", "Mist"], [46, 46, 46])
+        return data_dict(["DES", "EX", "HE", "EVE"], [54, 54, 54])
+
+    monkeypatch.setattr(ocr_service.pytesseract, "image_to_data", fake_image_to_data)
+    fallback = {}
+
+    def fake_run_tesseract(image, lang, config):
+        fallback.update({"size": image.size, "lang": lang})
+        return "正确中文文本"
+
+    monkeypatch.setattr(ocr_service, "_run_tesseract", fake_run_tesseract)
+
+    result = run_ocr(make_image(width=400, height=200), "auto", ocr_settings)
+
+    assert seen_sizes == [(200, 400), (400, 200)]
+    assert fallback == {
+        "size": (200, 400),
+        "lang": ocr_service.ALL_LANGUAGES_LANG_ARG,
+    }
+    assert result.text == "正确中文文本"
+    assert result.language_label == AUTO_LANGUAGE_LABEL
+    assert (result.image_width, result.image_height) == (200, 400)
 
 
 def test_auto_detect_rejects_wrong_osd_rotation_when_upright_khmer_is_better(
@@ -852,9 +901,10 @@ def test_real_tesseract_reads_image_when_tessdata_path_has_spaces(settings, tmp_
 
 
 @pytest.mark.skipif(not _real_tesseract_available(), reason="Local Tesseract engine is unavailable")
+@pytest.mark.parametrize("language", ["eng", "auto"])
 @pytest.mark.parametrize("clockwise_rotation", [90, 180, 270])
 def test_real_tesseract_corrects_rotation_for_sparse_single_line_image(
-    settings, clockwise_rotation
+    settings, clockwise_rotation, language
 ):
     real_settings = replace(
         settings,
@@ -870,11 +920,18 @@ def test_real_tesseract_corrects_rotation_for_sparse_single_line_image(
     buffer = BytesIO()
     rotated.save(buffer, format="PNG")
 
-    result = run_ocr(buffer.getvalue(), "eng", real_settings)
+    result = run_ocr(buffer.getvalue(), language, real_settings)
 
     assert "ToolBox" in result.text
     assert "rotation" in result.text.lower()
     assert "2026" in result.text
+    assert (result.image_width, result.image_height) == (1200, 240)
+    if language == "eng":
+        assert result.language_label == "English"
+        assert result.auto_detected is False
+    else:
+        assert result.language_label == AUTO_LATIN_LABEL
+        assert result.auto_detected is True
 
 
 @pytest.mark.skipif(
